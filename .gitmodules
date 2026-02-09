@@ -1,0 +1,3 @@
+[submodule "3rd/koroutine"]
+	path = 3rd/koroutine
+	url = git@github.com:King-sj/koroutine_lib.git
