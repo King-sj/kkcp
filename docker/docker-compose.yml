@@ -1,0 +1,95 @@
+# ============================================================================
+# KCP 全协议栈测试 — Docker Compose
+#
+# 架构:
+#   kcp-server ──── docker network (kcp-net) ──── kcp-client
+#
+# 使用 tc/netem 在容器内注入网络异常 (延迟/丢包/抖动/带宽限制)
+# 以测试完整的 KCP 协议栈: Engine → Session → KcpCore → AsyncUDPSocket
+#
+# 快速开始:
+#   docker compose build
+#   docker compose up              # 基线 (理想网络)
+#   docker compose --profile lossy up   # 5% 丢包
+#
+# 高级用法 (自定义网络条件):
+#   NETEM_DELAY=50ms NETEM_LOSS=10% docker compose up
+# ============================================================================
+
+services:
+  # ---- KCP Server ----
+  kcp-server:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    image: kkcp-bench:latest
+    container_name: kcp-server
+    command: ["server"]
+    cap_add:
+      - NET_ADMIN    # 允许 tc/netem
+    networks:
+      kcp-net:
+        ipv4_address: 10.100.0.10
+    environment:
+      KCP_PORT: "9000"
+      KCP_MODE: "${KCP_MODE:-fast}"
+      KCP_SND_WND: "${KCP_SND_WND:-128}"
+      KCP_RCV_WND: "${KCP_RCV_WND:-128}"
+      KCP_INTERVAL: "${KCP_INTERVAL:-10}"
+      # server 端不注入网络异常 (默认)
+    healthcheck:
+      test: ["CMD-SHELL", "ss -uln | grep -q 9000 || exit 1"]
+      interval: 1s
+      timeout: 3s
+      retries: 10
+
+  # ---- KCP Client ----
+  kcp-client:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    image: kkcp-bench:latest
+    container_name: kcp-client
+    command: ["client"]
+    cap_add:
+      - NET_ADMIN
+    depends_on:
+      kcp-server:
+        condition: service_healthy
+    networks:
+      kcp-net:
+        ipv4_address: 10.100.0.20
+    environment:
+      KCP_SERVER: "10.100.0.10"
+      KCP_PORT: "9000"
+      KCP_MODE: "${KCP_MODE:-fast}"
+      KCP_SND_WND: "${KCP_SND_WND:-128}"
+      KCP_RCV_WND: "${KCP_RCV_WND:-128}"
+      KCP_INTERVAL: "${KCP_INTERVAL:-10}"
+      KCP_MSG_SIZE: "${KCP_MSG_SIZE:-512}"
+      KCP_MSG_COUNT: "${KCP_MSG_COUNT:-1000}"
+      KCP_SEND_INTERVAL: "${KCP_SEND_INTERVAL:-5}"
+      # 网络条件注入 (在 client 端)
+      NETEM_DELAY: "${NETEM_DELAY:-}"
+      NETEM_JITTER: "${NETEM_JITTER:-}"
+      NETEM_DELAY_CORR: "${NETEM_DELAY_CORR:-}"
+      NETEM_DELAY_DIST: "${NETEM_DELAY_DIST:-}"
+      NETEM_LOSS: "${NETEM_LOSS:-}"
+      NETEM_LOSS_CORR: "${NETEM_LOSS_CORR:-}"
+      NETEM_LOSS_GE: "${NETEM_LOSS_GE:-}"
+      NETEM_DUPLICATE: "${NETEM_DUPLICATE:-}"
+      NETEM_CORRUPT: "${NETEM_CORRUPT:-}"
+      NETEM_REORDER: "${NETEM_REORDER:-}"
+      NETEM_REORDER_CORR: "${NETEM_REORDER_CORR:-}"
+      NETEM_RATE: "${NETEM_RATE:-}"
+      NETEM_BURST: "${NETEM_BURST:-}"
+      NETEM_LATENCY: "${NETEM_LATENCY:-}"
+    volumes:
+      - ../results:/workspace/results
+
+networks:
+  kcp-net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 10.100.0.0/24

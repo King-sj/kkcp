@@ -75,9 +75,9 @@ Task<Session::Ptr> Session::create(
     Endpoint remote) {
   auto session = Ptr(new Session(std::move(config), std::move(socket), std::move(remote)));
   session->active_ = true;
+  session->engine_managed_ = true;  // 由 Engine 管理，不运行自己的 recv_loop
 
-  // 启动后台协程
-  Runtime::spawn(session->recv_loop());
+  // 只启动 update 循环，recv_loop 由 Engine 通过 input_packet 替代
   Runtime::spawn(session->update_loop());
 
   co_return session;
@@ -113,6 +113,24 @@ Endpoint Session::local_endpoint() const {
 
 Endpoint Session::remote_endpoint() const {
   return remote_ep_;
+}
+
+Task<void> Session::input_packet(BufferView data) {
+  co_await mutex_.lock();
+  kcp_->input(data);
+  drain_recv_queue();
+  auto msgs = std::move(pending_msgs_);
+  pending_msgs_.clear();
+  mutex_.unlock();
+
+  // 在协程上下文中写入 channel (锁外)
+  for (auto& msg : msgs) {
+    try {
+      co_await recv_chan_.write(std::move(msg));
+    } catch (...) {
+      break;  // channel 已关闭
+    }
+  }
 }
 
 // ============================================================================

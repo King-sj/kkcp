@@ -113,8 +113,9 @@ Task<void> Engine::dispatch_loop(AcceptCallback handler) {
       }
 
       // 将数据喂给会话的 KCP
-      // 注意：这里需要通过 session 的 input 接口传递
-      // TODO: 需要扩展 Session 接口以支持外部 input
+      if (it != sessions_.end()) {
+        co_await it->second->input_packet(data);
+      }
 
     } catch (...) {
       if (!running_) break;

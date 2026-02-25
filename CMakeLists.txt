@@ -62,6 +62,7 @@ include_directories(${KOROUTINE_INCLUDE_DIR})
 add_subdirectory(src)
 add_subdirectory(tests)
 add_subdirectory(demos)
+add_subdirectory(bench)
 
 # 安装目标
 install(DIRECTORY include/ DESTINATION include)

@@ -102,6 +102,12 @@ class Session : public std::enable_shared_from_this<Session> {
   /// @brief 获取远端端点
   [[nodiscard]] koroutine::async_io::Endpoint remote_endpoint() const;
 
+  /// @brief 从外部注入收到的 UDP 数据包 (由 Engine 调用)
+  ///
+  /// 当 Session 由 Engine 管理时，Engine 是唯一的 socket reader，
+  /// 它将收到的数据包路由给对应 Session 的 KcpCore。
+  koroutine::Task<void> input_packet(BufferView data);
+
  private:
   Session(SessionConfig config,
           std::shared_ptr<koroutine::async_io::AsyncUDPSocket> socket,
@@ -140,6 +146,9 @@ class Session : public std::enable_shared_from_this<Session> {
 
   /// 待投递到 channel 的消息 (由 drain_recv_queue 填充，recv_loop 投递)
   std::vector<Buffer> pending_msgs_;
+
+  /// 是否由 Engine 管理 (true = 不运行自己的 recv_loop，由 Engine 注入数据)
+  bool engine_managed_ = false;
 };
 
 }  // namespace koroutine_kcp

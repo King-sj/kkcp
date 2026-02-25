@@ -185,6 +185,7 @@ int KcpCore::input(BufferView data) {
 
     // 更新远端窗口
     rmt_wnd_ = seg.wnd;
+    stat_segments_received_++;
 
     // 处理 UNA
     // UNA 表示对端已确认 una 之前的所有段
@@ -348,6 +349,7 @@ void KcpCore::flush() {
     ack.sn = sn;
     ack.ts = ts;
     ack.encode(flush_buf_);
+    stat_acks_sent_++;
 
     if (flush_buf_.size() + constants::kHeaderSize > mtu_) {
       output_(flush_buf_.data(), flush_buf_.size());
@@ -447,6 +449,8 @@ void KcpCore::flush() {
       // 超时重传
       need_send = true;
       seg_ref.xmit++;
+      stat_retransmissions_++;
+      stat_timeout_retransmissions_++;
 
       if (!nodelay_) {
         seg_ref.rto += std::max(seg_ref.rto, rx_rto_);  // 指数退避
@@ -459,6 +463,8 @@ void KcpCore::flush() {
       // 快速重传
       need_send = true;
       seg_ref.xmit++;
+      stat_retransmissions_++;
+      stat_fast_retransmissions_++;
       seg_ref.fastack = 0;
       seg_ref.resendts = current_ + seg_ref.rto;
       change = true;
@@ -468,6 +474,7 @@ void KcpCore::flush() {
       seg_ref.ts = current_;
       seg_ref.wnd = seg_template.wnd;
       seg_ref.una = rcv_nxt_;
+      stat_segments_sent_++;
 
       seg_ref.encode(flush_buf_);
 
@@ -662,6 +669,32 @@ uint16_t KcpCore::wnd_unused() const {
     return static_cast<uint16_t>(rcv_wnd_ - rcv_queue_.size());
   }
   return 0;
+}
+
+KcpStats KcpCore::stats() const {
+  KcpStats s;
+  s.total_retransmissions = stat_retransmissions_;
+  s.fast_retransmissions = stat_fast_retransmissions_;
+  s.timeout_retransmissions = stat_timeout_retransmissions_;
+  s.total_segments_sent = stat_segments_sent_;
+  s.total_segments_received = stat_segments_received_;
+  s.total_acks_sent = stat_acks_sent_;
+
+  s.srtt = rx_srtt_;
+  s.rttvar = rx_rttvar_;
+  s.rto = rx_rto_;
+  s.cwnd = cwnd_;
+  s.ssthresh = ssthresh_;
+  s.rmt_wnd = rmt_wnd_;
+  s.snd_una = snd_una_;
+  s.snd_nxt = snd_nxt_;
+  s.rcv_nxt = rcv_nxt_;
+
+  s.snd_queue_size = snd_queue_.size();
+  s.snd_buf_size = snd_buf_.size();
+  s.rcv_queue_size = rcv_queue_.size();
+  s.rcv_buf_size = rcv_buf_.size();
+  return s;
 }
 
 }  // namespace koroutine_kcp

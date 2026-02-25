@@ -24,6 +24,34 @@ namespace koroutine_kcp {
 /// @return 实际发送的字节数，< 0 表示错误
 using OutputCallback = std::function<int(const uint8_t* data, size_t size)>;
 
+/// @brief KCP 内部统计信息 (可供仿真/调试使用)
+struct KcpStats {
+  // ---- 重传统计 ----
+  uint64_t total_retransmissions = 0;   ///< 总重传次数
+  uint64_t fast_retransmissions = 0;    ///< 快速重传次数
+  uint64_t timeout_retransmissions = 0; ///< 超时重传次数
+  uint64_t total_segments_sent = 0;     ///< 总发送段数 (含重传)
+  uint64_t total_segments_received = 0; ///< 总接收段数
+  uint64_t total_acks_sent = 0;        ///< 总发送 ACK 数
+
+  // ---- 协议状态快照 ----
+  uint32_t srtt = 0;            ///< 平滑 RTT (ms)
+  uint32_t rttvar = 0;          ///< RTT 偏差 (ms)
+  uint32_t rto = 0;             ///< 当前 RTO (ms)
+  uint16_t cwnd = 0;            ///< 拥塞窗口
+  uint16_t ssthresh = 0;        ///< 慢启动阈值
+  uint16_t rmt_wnd = 0;         ///< 远端接收窗口
+  uint32_t snd_una = 0;         ///< 发送未确认序号
+  uint32_t snd_nxt = 0;         ///< 下一个发送序号
+  uint32_t rcv_nxt = 0;         ///< 期望接收序号
+
+  // ---- 队列长度 ----
+  size_t snd_queue_size = 0;    ///< 发送队列长度
+  size_t snd_buf_size = 0;      ///< 发送缓冲区长度
+  size_t rcv_queue_size = 0;    ///< 接收队列长度
+  size_t rcv_buf_size = 0;      ///< 接收缓冲区长度
+};
+
 /// @brief KCP 协议核心状态机
 ///
 /// 提供可靠传输的核心逻辑，包括：
@@ -119,6 +147,9 @@ class KcpCore {
   /// @brief 是否检测到死链路
   [[nodiscard]] bool is_dead_link() const { return dead_link_detected_; }
 
+  /// @brief 获取协议统计信息 (用于仿真/调试/指标收集)
+  [[nodiscard]] KcpStats stats() const;
+
  private:
   // ---- 内部方法 ----
 
@@ -186,6 +217,14 @@ class KcpCore {
   uint32_t probe_ = 0;          ///< 探测标志位
   Timestamp ts_probe_ = 0;      ///< 下次探测时间
   uint32_t probe_wait_ = 0;     ///< 探测等待时间
+
+  // 统计计数器
+  uint64_t stat_retransmissions_ = 0;
+  uint64_t stat_fast_retransmissions_ = 0;
+  uint64_t stat_timeout_retransmissions_ = 0;
+  uint64_t stat_segments_sent_ = 0;
+  uint64_t stat_segments_received_ = 0;
+  uint64_t stat_acks_sent_ = 0;
 
   // 队列与缓冲区
   std::deque<Segment> snd_queue_;     ///< 发送队列 (待发送)
